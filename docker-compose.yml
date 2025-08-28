@@ -1,0 +1,29 @@
+version: "3.8"
+
+services:
+  # Name of our service
+  app:
+    # Build the image from the Dockerfile in the current directory (.)
+    build: .
+    # Container name for easier identification
+    container_name: bun_app
+    # Map port 3000 on the host to port 3000 in the container
+    ports:
+      - "3000:3000"
+    # Mount the current directory into the container for live code changes
+    # This is great for development.
+    networks:
+      - api_network
+    volumes:
+      - .:/usr/src/app
+      # Use an anonymous volume to prevent the local node_modules
+      # from overwriting the one in the container.
+      - /usr/src/app/node_modules
+networks:
+  api_network:
+    driver: bridge
+    # Optional: You can specify custom subnet and gateway if needed
+    # ipam:
+    #   config:
+    #     - subnet: 172.20.0.0/16
+    #       gateway: 172.20.0.1
