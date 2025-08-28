@@ -10,22 +10,7 @@ const ErrorDegradationController = () => {
   const registerErrorRequest = (time) => {
     const timeClone = new Date(time);
     const minute = timeClone.getUTCMinutes();
-    if (minute !== lastMinute) {
-      lastMinute = minute;
-      let currentBadRequests = badRequestsCounter;
-      badRequestsCounter = 0; // Reset counter for new minute
-
-      // Check if same minute degradation should be applied
-      if (currentBadRequests < 5) {
-        operationLevel = 1; // Limited operation
-      } else if (currentBadRequests < 10) {
-        operationLevel = 2; // Minimum operation
-      }else{
-        operationLevel = 3; // Minimum operation
-      }
-    }else{
-      badRequestsCounter++;
-    }
+    badRequestsCounter++;
   }
 
   const startMinuteDegradationControl = async () => {
@@ -37,6 +22,8 @@ const ErrorDegradationController = () => {
         const currentBadRequests = badRequestsCounter;
         lastMinute = minute;
         badRequestsCounter = 0; // Reset counter for new minute
+
+        console.log(`Minute changed to ${minute} ${lastMinute}. Bad requests in last minute: ${currentBadRequests}: ${currentBadRequests < 5 ? '(Normal operation)' : currentBadRequests < 10 ? '(Limited operation)' : '(Minimum operation)'}`);
 
         // Determine operation level based on bad requests
         if (currentBadRequests < 5) {
@@ -54,25 +41,26 @@ const ErrorDegradationController = () => {
   }
 
   const getCurrentResponseLevel = () => {
-    return operationLevel;
+    return operationLevel === undefined ? 1 : operationLevel;
   }
 
   return {
     registerErrorRequest,
+    startMinuteDegradationControl,
     getCurrentResponseLevel,
   };
 }
 
 const reponsesSuccess = {
-  level1: "Ok",
-  level2: "Ok, operation limited",
-  level3: "Ok, operation at minimum"
+  level1: "Level 1: Ok",
+  level2: "Level 2: Ok, operation limited",
+  level3: "Level 3: Ok, operation at minimum"
 }
 
 const reponsesError = {
-  level1: "Ok, but with error",
-  level2: "Error, operation limited",
-  level3: "In maintenance, please try later"
+  level1: "Level 1: Ok, but with error",
+  level2: "Level 2: Error, operation limited",
+  level3: "Level 3: In maintenance, please try later"
 }
 
 
@@ -80,7 +68,7 @@ let DegrationController = undefined;
 
 const main = ()=>{
   const controller = ErrorDegradationController();
-  // controller.startMinuteDegradationControl();
+  controller.startMinuteDegradationControl();
   DegrationController = controller;
 }
 
@@ -116,21 +104,22 @@ const server = Bun.serve({
 
         // Check that current request is error
         if (body.error) {
-          controller.registerErrorRequest(new Date(body.timestamp));
+          DegrationController.registerErrorRequest(new Date(body.timestamp));
         }
 
         // Based on the current operation level, and the there was an error in the request repond with payload
-        const currentLevel = controller.getCurrentResponseLevel();
-        
+        const currentLevel = DegrationController.getCurrentResponseLevel();
+
         const currentLevelResponse = body.error ? reponsesError[`level${currentLevel}`] : reponsesSuccess[`level${currentLevel}`];
 
         // 3. Send a success response
         return new Response(
           JSON.stringify({ message: currentLevelResponse }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } }
+          { status: body.error ? 500 : 200, headers: { 'Content-Type': 'application/json' } }
         );
 
       } catch (error) {
+        console.error("Error processing request:", error);
         // Handle cases where the request body is not valid JSON
         return new Response(
           JSON.stringify({ error: "Invalid JSON format" }),
