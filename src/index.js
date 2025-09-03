@@ -1,6 +1,11 @@
 
 require('dotenv').config();
 
+import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
+import { DegradationReponseManagerLevel1, DegradationReponseManagerLevel2, DegradationReponseManagerLevel3 } from "./DegradationManager/DegrationManagerFactory";
+
+const ssmClient = new SSMClient({ region: "us-east-2" });
+
 
 // Closure to control register the error requests
 const ErrorDegradationController = () => {
@@ -51,6 +56,9 @@ const ErrorDegradationController = () => {
   };
 }
 
+// Pipelines execution
+const ResponsePipelineManagerInstanceCarrier = {};
+
 const reponsesSuccess = {
   level1: "Level 1: Ok",
   level2: "Level 2: Ok, operation limited",
@@ -67,9 +75,19 @@ const reponsesError = {
 let DegrationController = undefined;
 
 const main = ()=>{
-  const controller = ErrorDegradationController();
-  controller.startMinuteDegradationControl();
-  DegrationController = controller;
+  //const controller = ErrorDegradationController();
+  // controller.startMinuteDegradationControl();
+  // DegrationController = controller;
+
+  // Create the factories per level
+  const factoryLevel1 = DegradationReponseManagerLevel1();
+  const factoryLevel2 = DegradationReponseManagerLevel2();
+  const factoryLevel3 = DegradationReponseManagerLevel3();
+
+  // Store the instances in the carrier
+  ResponsePipelineManagerInstanceCarrier.level1 = factoryLevel1;
+  ResponsePipelineManagerInstanceCarrier.level2 = factoryLevel2;
+  ResponsePipelineManagerInstanceCarrier.level3 = factoryLevel3;
 }
 
 
@@ -103,20 +121,40 @@ const server = Bun.serve({
         }
 
         // Check that current request is error
-        if (body.error) {
-          DegrationController.registerErrorRequest(new Date(body.timestamp));
-        }
+        // if (body.error) {
+        //   DegrationController.registerErrorRequest(new Date(body.timestamp));
+        // }
 
         // Based on the current operation level, and the there was an error in the request repond with payload
-        const currentLevel = DegrationController.getCurrentResponseLevel();
+        //const currentLevel = DegrationController.getCurrentResponseLevel();
 
-        const currentLevelResponse = body.error ? reponsesError[`level${currentLevel}`] : reponsesSuccess[`level${currentLevel}`];
+        // Get current error level from the system manager
+        const paramName = "/app/errorLevel"; // Replace with your parameter name
 
-        // 3. Send a success response
-        return new Response(
-          JSON.stringify({ message: currentLevelResponse }),
-          { status: body.error ? 500 : 200, headers: { 'Content-Type': 'application/json' } }
-        );
+        try {
+          const command = new GetParameterCommand({
+            Name: paramName,
+            WithDecryption: true, // Set to true if it's a SecureString
+          });
+
+          const response = await ssmClient.send(command);
+          const currentLevel = response.Parameter.Value;
+          console.log("Parameter value:", currentLevel);
+          // return response.Parameter.Value;
+
+              const currentLevelResponse = ResponsePipelineManagerInstanceCarrier[`level${currentLevel}`].handleRequest(body.error);
+
+              // 3. Send a success response
+              return new Response(
+                JSON.stringify({ message: currentLevelResponse }),
+                { status: body.error ? 500 : 200, headers: { 'Content-Type': 'application/json' } }
+              );
+
+        } catch (error) {
+          console.error("Error fetching parameter:", error);
+          throw new Error("Failed to fetch parameter");
+        }
+
 
       } catch (error) {
         console.error("Error processing request:", error);
